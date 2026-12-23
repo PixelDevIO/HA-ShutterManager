@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "shuttermanager"
 NAME = "ShutterManager"
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 
 CONF_ROOMS = "rooms"
 CONF_ROOM_ID = "id"
@@ -57,6 +57,8 @@ SIGNAL_UPDATE = f"{DOMAIN}_update"
 
 # A room without a profile is left alone by the schedule
 ASSIGN_MANUAL = "manual"
+# Name of the first house profile, created from the existing assignments (the user can rename it)
+DEFAULT_HOUSE_NAME = "Standard"
 
 FRONTEND_URL = "/shuttermanager_static"
 CARD_FILENAME = "shuttermanager-card.js"

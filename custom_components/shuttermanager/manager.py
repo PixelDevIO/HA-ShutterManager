@@ -8,6 +8,7 @@ import logging
 import random
 import re
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.components.cover import (
     ATTR_CURRENT_POSITION,
@@ -60,6 +61,7 @@ from .const import (
     CONF_VENT_POSITIONS,
     DEFAULT_CLOSE_DELAY,
     DEFAULT_DOOR_POSITION,
+    DEFAULT_HOUSE_NAME,
     DEFAULT_OPEN_DELAY,
     DEFAULT_VACATION_RANDOM,
     DEFAULT_VENT_POSITION,
@@ -171,6 +173,19 @@ class Vented:
 
 
 @dataclass
+class Period:
+    """A stretch of time during which a house profile replaces the usual one."""
+
+    id: str
+    profile: str
+    start: datetime
+    until: datetime
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "profile": self.profile, "from": _iso(self.start), "until": _iso(self.until)}
+
+
+@dataclass
 class RoomRuntime:
     enabled: bool = True
     # covers whose contact is open (after the open delay)
@@ -211,7 +226,12 @@ class ShutterManager:
         self._unsubs: list[CALLBACK_TYPE] = []
         # schedule
         self.profiles: dict[str, dict[str, Any]] = {}
-        self.assignments: dict[str, str] = {}
+        # house profiles: which week plan each room follows; the user names them
+        self.house_profiles: dict[str, dict[str, Any]] = {}
+        # the profile that applies outside of all periods
+        self.house_base = ""
+        self.periods: list[Period] = []
+        self._period_unsub: CALLBACK_TYPE | None = None
         self.pause_active = False
         self.pause_until: datetime | None = None
         self.vacation_until: datetime | None = None
@@ -248,7 +268,7 @@ class ShutterManager:
 
         data = await self._store.async_load() or {}
         self.profiles = dict(data.get("profiles") or {})
-        self.assignments = {k: v for k, v in (data.get("assignments") or {}).items() if k in self.rooms}
+        self._load_house(data)
         pause = data.get("pause") or {}
         self.pause_active = bool(pause.get("active"))
         self.pause_until = _parse(pause.get("until"))
@@ -274,6 +294,26 @@ class ShutterManager:
                     except (KeyError, TypeError, ValueError):
                         _LOGGER.debug("Dropping unreadable record for %s", cover)
 
+    def _load_house(self, data: dict[str, Any]) -> None:
+        """House profiles and periods; the assignments from before 0.4.0 become the first profile."""
+        house = data.get("house") or {}
+        self.house_profiles = dict(house.get("profiles") or {})
+        if not self.house_profiles:
+            self.house_profiles["standard"] = {
+                "name": DEFAULT_HOUSE_NAME,
+                "icon": "mdi:home",
+                "color": None,
+                "rooms": dict(data.get("assignments") or {}),
+            }
+        for profile in self.house_profiles.values():
+            profile["rooms"] = {k: v for k, v in (profile.get("rooms") or {}).items() if k in self.rooms}
+        base = house.get("base")
+        self.house_base = base if base in self.house_profiles else next(iter(self.house_profiles))
+        for raw in house.get("periods") or []:
+            start, until = _parse(raw.get("from")), _parse(raw.get("until"))
+            if raw.get("profile") in self.house_profiles and start and until and until > dt_util.now():
+                self.periods.append(Period(raw["id"], raw["profile"], start, until))
+
     async def async_start(self) -> None:
         contacts = sorted({c for room in self.rooms.values() for c in room.contacts})
         covers = sorted({c for room in self.rooms.values() for c in room.covers})
@@ -291,7 +331,7 @@ class ShutterManager:
         for rt in self.runtime.values():
             self._cancel_timers(rt)
             self._cancel(rt, "schedule_timer")
-        for attr in ("_pause_unsub", "_vacation_unsub"):
+        for attr in ("_pause_unsub", "_vacation_unsub", "_period_unsub"):
             if (unsub := getattr(self, attr)) is not None:
                 unsub()
                 setattr(self, attr, None)
@@ -312,6 +352,7 @@ class ShutterManager:
                     self._start_close_timer(room, cover)
         self._schedule_pause_end()
         self._schedule_vacation_end()
+        self._schedule_periods()
         # the schedule only acts at its next change: a restart never moves anything
         self.schedule_all()
 
@@ -785,13 +826,15 @@ class ShutterManager:
         if profile_id not in self.profiles:
             raise KeyError(profile_id)
         del self.profiles[profile_id]
-        for room_id, value in list(self.assignments.items()):
-            if value == profile_id:
-                self.assignments[room_id] = ASSIGN_MANUAL
+        for house in self.house_profiles.values():
+            for room_id, value in house["rooms"].items():
+                if value == profile_id:
+                    house["rooms"][room_id] = ASSIGN_MANUAL
         self._save()
         self.schedule_all()
 
     def set_assignment(self, room_id: str, value: str) -> None:
+        """Choose a room's week plan in the house profile that applies right now."""
         if room_id not in self.rooms:
             raise KeyError(room_id)
         if value != ASSIGN_MANUAL and value not in self.profiles:
@@ -800,6 +843,127 @@ class ShutterManager:
         self._save()
         self._schedule(self.rooms[room_id])
         self._notify()
+
+    # ------------------------------------------------------- house profiles
+    @property
+    def current_period(self) -> Period | None:
+        now = dt_util.now()
+        return next((p for p in self.periods if p.start <= now < p.until), None)
+
+    @property
+    def active_house(self) -> str:
+        """Id of the house profile that applies right now."""
+        period = self.current_period
+        return period.profile if period else self.house_base
+
+    @property
+    def assignments(self) -> dict[str, str]:
+        """Room id -> week plan in the active house profile."""
+        return self.house_profiles[self.active_house]["rooms"]
+
+    def save_house_profile(self, data: dict[str, Any], house_id: str | None = None) -> str:
+        """Create or update a house profile; return its id."""
+        name = str(data.get("name", "")).strip()
+        if not name:
+            raise ValueError("name required")
+        if any(hid != house_id and p["name"].casefold() == name.casefold() for hid, p in self.house_profiles.items()):
+            raise ValueError("name already used")
+        color = data.get("color") or None
+        if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(color)):
+            raise ValueError("invalid color")
+        rooms = dict(data.get("rooms") or {})
+        for room_id, plan in rooms.items():
+            if room_id not in self.rooms:
+                raise ValueError(f"unknown room {room_id}")
+            if plan != ASSIGN_MANUAL and plan not in self.profiles:
+                raise ValueError(f"unknown profile {plan}")
+        if house_id is None:
+            base_id = slugify(name) or "profile"
+            house_id, n = base_id, 2
+            while house_id in self.house_profiles:
+                house_id, n = f"{base_id}_{n}", n + 1
+        elif house_id not in self.house_profiles:
+            raise KeyError(house_id)
+        self.house_profiles[house_id] = {
+            "name": name,
+            "icon": str(data.get("icon") or "mdi:home"),
+            "color": color,
+            "rooms": rooms,
+        }
+        self._save()
+        self.schedule_all()
+        return house_id
+
+    def delete_house_profile(self, house_id: str) -> None:
+        """Delete a house profile and its periods. The usual profile stays: something has to apply."""
+        if house_id not in self.house_profiles:
+            raise KeyError(house_id)
+        if house_id == self.house_base:
+            raise ValueError("this profile is in use, switch to another one first")
+        del self.house_profiles[house_id]
+        self.periods = [p for p in self.periods if p.profile != house_id]
+        self._periods_changed()
+
+    def set_house_profile(self, house_id: str) -> None:
+        """Switch for good. A running period ends, later ones stay planned."""
+        if house_id not in self.house_profiles:
+            raise ValueError(f"unknown profile {house_id}")
+        running = self.current_period
+        self.periods = [p for p in self.periods if p is not running]
+        self.house_base = house_id
+        self._periods_changed()
+
+    def add_period(self, house_id: str, start: datetime | None, until: datetime) -> str:
+        """Use a house profile from a moment (None: now) until another, then the usual one again."""
+        if house_id not in self.house_profiles:
+            raise ValueError(f"unknown profile {house_id}")
+        now = dt_util.now()
+        start = start or now
+        if until <= now:
+            raise ValueError("end must be in the future")
+        if until <= start:
+            raise ValueError("end must be after the start")
+        # one that starts right away replaces the running one
+        running = self.current_period if start <= now else None
+        others = [p for p in self.periods if p is not running]
+        if any(p.start < until and start < p.until for p in others):
+            raise ValueError("overlaps another period")
+        period = Period(uuid4().hex[:8], house_id, start, until)
+        self.periods = sorted([*others, period], key=lambda p: p.start)
+        self._periods_changed()
+        return period.id
+
+    def remove_period(self, period_id: str) -> None:
+        """Remove a planned period or end the running one."""
+        if all(p.id != period_id for p in self.periods):
+            raise KeyError(period_id)
+        self.periods = [p for p in self.periods if p.id != period_id]
+        self._periods_changed()
+
+    @callback
+    def _periods_changed(self) -> None:
+        self._schedule_periods()
+        self._save()
+        self.schedule_all()
+
+    @callback
+    def _schedule_periods(self) -> None:
+        """Drop past periods and wake up when the next one starts or ends."""
+        if self._period_unsub:
+            self._period_unsub()
+            self._period_unsub = None
+        now = dt_util.now()
+        self.periods = [p for p in self.periods if p.until > now]
+        edges = [moment for p in self.periods for moment in (p.start, p.until) if moment > now]
+        if not edges:
+            return
+
+        @callback
+        def _edge(_now: datetime) -> None:
+            self._period_unsub = None
+            self._periods_changed()
+
+        self._period_unsub = async_track_point_in_time(self.hass, _edge, min(edges))
 
     def set_pause(self, active: bool, until: datetime | None = None) -> None:
         """Pause the schedule (optionally until a moment) or resume it."""
@@ -854,6 +1018,12 @@ class ShutterManager:
             week_sun[DAYS[day.weekday()]] = self.sun(day)
         return {
             "profiles": [{"id": pid, **p} for pid, p in self.profiles.items()],
+            "house": {
+                "profiles": [{"id": hid, **p} for hid, p in self.house_profiles.items()],
+                "active": self.active_house,
+                "base": self.house_base,
+                "periods": [p.as_dict() for p in self.periods],
+            },
             "rooms": [self.room_info(r) for r in self.rooms.values()],
             "pause": {"active": self.pause_active, "until": _iso(self.pause_until)},
             "vacation": {
@@ -872,7 +1042,13 @@ class ShutterManager:
     def _data(self) -> dict[str, Any]:
         return {
             "profiles": self.profiles,
-            "assignments": self.assignments,
+            # still written so that going back to a version before 0.4.0 keeps the usual assignments
+            "assignments": self.house_profiles[self.house_base]["rooms"],
+            "house": {
+                "profiles": self.house_profiles,
+                "base": self.house_base,
+                "periods": [p.as_dict() for p in self.periods],
+            },
             "pause": {"active": self.pause_active, "until": _iso(self.pause_until)},
             "vacation": {"until": _iso(self.vacation_until), "random": self.vacation_random},
             "enabled": {rid: rt.enabled for rid, rt in self.runtime.items()},

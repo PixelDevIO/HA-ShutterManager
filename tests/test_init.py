@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
@@ -40,6 +40,7 @@ class Covers:
         for service in ("set_cover_position", "open_cover", "close_cover"):
             hass.services.async_register("cover", service, self._handle)
 
+    @callback
     def _handle(self, call: ServiceCall) -> None:
         self.calls.append(call)
         entity_id = call.data["entity_id"]

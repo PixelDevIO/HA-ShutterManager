@@ -31,3 +31,18 @@ apply_plan:
       example: "Kinderzimmer"
       selector:
         text:
+set_profile:
+  fields:
+    profile:
+      required: true
+      example: "Holidays"
+      selector:
+        text:
+    from:
+      example: "2026-12-24 00:00:00"
+      selector:
+        datetime:
+    until:
+      example: "2027-01-07 00:00:00"
+      selector:
+        datetime:

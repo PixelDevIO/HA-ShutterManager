@@ -1,6 +1,8 @@
-"""Schedule profile per room."""
+"""House profile and week plan per room."""
 
 from __future__ import annotations
+
+from typing import Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
@@ -18,7 +20,42 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ShutterManagerConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     manager = entry.runtime_data
-    async_add_entities(RoomProfileSelect(manager, room) for room in manager.rooms.values())
+    entities: list[SelectEntity] = [HouseProfileSelect(manager)]
+    entities += [RoomProfileSelect(manager, room) for room in manager.rooms.values()]
+    async_add_entities(entities)
+
+
+class HouseProfileSelect(ShutterManagerEntity, SelectEntity):
+    """The profile of the whole house: which week plan each room follows. The user names the profiles."""
+
+    _attr_translation_key = "house_profile"
+    _attr_icon = "mdi:home-clock"
+
+    def __init__(self, manager) -> None:
+        super().__init__(manager, None, "house_profile")
+
+    @property
+    def options(self) -> list[str]:
+        return [p["name"] for p in self.manager.house_profiles.values()]
+
+    @property
+    def current_option(self) -> str:
+        return self.manager.house_profiles[self.manager.active_house]["name"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        period = self.manager.current_period
+        return {
+            "until": period.until.isoformat() if period else None,
+            "usual_profile": self.manager.house_profiles[self.manager.house_base]["name"],
+        }
+
+    async def async_select_option(self, option: str) -> None:
+        for house_id, profile in self.manager.house_profiles.items():
+            if profile["name"] == option:
+                self.manager.set_house_profile(house_id)
+                return
+        raise ServiceValidationError(f"Unknown profile {option}")
 
 
 class RoomProfileSelect(ShutterManagerEntity, SelectEntity):
