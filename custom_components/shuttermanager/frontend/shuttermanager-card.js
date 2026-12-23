@@ -1160,7 +1160,7 @@ dialog.overlay::backdrop { background:rgba(0,0,0,.5); }
 .tval { font-size:1.8em; font-weight:700; min-width:110px; text-align:center; }
 .dsub { font-size:.85em; color:var(--secondary-text-color); margin:6px 0 8px; }
 .dchips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
-.dbtns { flex-wrap:wrap; display:flex; gap:8px; align-items:center; } .sp { flex:1; }
+.dbtns { flex-wrap:wrap; justify-content:flex-end; display:flex; gap:8px; align-items:center; } .sp { flex:1; }
 @media (max-width:600px) { ha-card { padding:12px; } .phead .lbl { display:none; } .pcard { padding:8px; } .base small { display:none; } .rooms { grid-template-columns:minmax(0, 1fr); } .tname { width:80px; } }
 .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; box-shadow:0 0 0 1px rgba(0,0,0,.25); }
 .dot.big { width:16px; height:16px; }
