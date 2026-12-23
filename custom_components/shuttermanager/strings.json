@@ -147,6 +147,9 @@
     "select": {
       "profile": {
         "name": "Plan"
+      },
+      "house_profile": {
+        "name": "Profile"
       }
     }
   },
@@ -194,6 +197,24 @@
         "room": {
           "name": "Room",
           "description": "Room name or id."
+        }
+      }
+    },
+    "set_profile": {
+      "name": "Set profile",
+      "description": "Switches the profile of all rooms. With an end it only applies for that period, then the usual profile again.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Name of the profile."
+        },
+        "from": {
+          "name": "From",
+          "description": "When the period starts. Empty: now."
+        },
+        "until": {
+          "name": "Until",
+          "description": "When the period ends. Empty: switch for good."
         }
       }
     }

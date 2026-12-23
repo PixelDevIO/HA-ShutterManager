@@ -62,6 +62,29 @@ async def test_profiles_over_websocket(hass: HomeAssistant, hass_ws_client) -> N
     await client.send_json_auto_id({"type": "shuttermanager/room/set_profile", "room_id": "r1", "profile": pid})
     assert (await result(client))["success"]
 
+    # house profiles: the user picks the name, rooms are given per profile
+    house = {"type": "shuttermanager/house/save", "name": "Ferien", "rooms": {"r1": "manual"}}
+    await client.send_json_auto_id(house)
+    msg = await result(client)
+    assert msg["success"], msg
+    hid = msg["result"]["house_id"]
+    await client.send_json_auto_id({"type": "shuttermanager/house/save", "house_id": hid, "name": "Schulfrei"})
+    assert (await result(client))["success"]
+    manager = hass.data[DOMAIN][entry.entry_id]
+    assert manager.house_profiles[hid]["name"] == "Schulfrei"
+    assert manager.house_profiles[hid]["rooms"] == {"r1": "manual"}
+    period = {"type": "shuttermanager/period/add", "house_id": hid, "until": "2099-01-01T00:00:00"}
+    await client.send_json_auto_id(period)
+    msg = await result(client)
+    assert msg["success"], msg
+    assert manager.as_dict()["house"]["active"] == hid
+    await client.send_json_auto_id({"type": "shuttermanager/period/remove", "period_id": msg["result"]["period_id"]})
+    assert (await result(client))["success"]
+    await client.send_json_auto_id({"type": "shuttermanager/house/set", "house_id": hid})
+    assert (await result(client))["success"]
+    await client.send_json_auto_id({"type": "shuttermanager/house/delete", "house_id": hid})
+    assert not (await result(client))["success"]
+
     await client.send_json_auto_id({"type": "shuttermanager/vacation", "until": "2099-01-01T10:00:00"})
     msg = await result(client)
     assert not msg["success"] and msg["error"]["message"] == "no vacation plan"

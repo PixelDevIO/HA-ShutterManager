@@ -8,7 +8,8 @@ Rollladensteuerung je Raum, ohne eigene Automationen: **Wochenpläne** (feste Uh
 
 - **Wochenpläne** wie bei HeatManager: eine Grundposition plus Zeitblöcke je Wochentag, jeder mit einer Position (0 = zu, 100 = offen). Blöcke werden im Wochenraster der Karte gezogen.
 - **Sonnenzeiten**: Jede Kante eines Blocks ist eine feste Uhrzeit oder Sonnenauf-/untergang mit Versatz (±240 Min.) und optional frühestens/spätestens, z. B. „bei Sonnenaufgang öffnen, nicht vor 06:30“, „15 Min. nach Sonnenuntergang schließen, spätestens 21:30“.
-- **Ein Plan pro Raum** (oder *Manuell*: kein Plan bewegt den Raum). Zuweisen in der Karte oder über die Entität `select.<room>_plan`.
+- **Ein Plan pro Raum** und Profil (oder *Manuell*: kein Plan bewegt den Raum). Zuweisen in der Karte oder über die Entität `select.<room>_plan`.
+- **Profile für das ganze Haus**, mit frei wählbarem Namen, z. B. „Schulzeit“, „Ferien“ oder „Homeoffice“: Ein Profil legt fest, welcher Raum welchem Wochenplan folgt. In der Karte wechselst du alle Räume auf einmal, dauerhaft oder für einen Zeitraum. Zeiträume lassen sich im Voraus eintragen und enden von selbst, danach gilt wieder das übliche Profil. Beim Update werden die bisherigen Zuordnungen zum ersten Profil („Standard“, umbenennbar).
 - Der Plan fährt **nur zu seinen Wechselzeiten**. Wird ein Rollladen dazwischen von Hand bewegt, bleibt das bis zum nächsten Wechsel so; ein Neustart bewegt nichts.
 - **Urlaubsplan**: einen Plan als Urlaubsplan markieren. Während eines Urlaubs folgt ihm jeder Raum mit Plan stattdessen, sodass die Rollläden fahren, als wäre jemand zu Hause. Jede Fahrt kann zufällig bis zu 15/30/60 Minuten später erfolgen.
 - **Pause** für einige Stunden, bis zu einem Datum oder bis zur Fortsetzung (`switch.shuttermanager_schedule_paused`). Lüften und Aussperrschutz arbeiten weiter.
@@ -55,6 +56,7 @@ Ein Rollladen gehört nur zu einem Raum. Ein Kontakt darf in mehreren Räumen ve
 | `switch.<room>_ventilation` | Lüftungsautomatik des Raums an/aus. |
 | `sensor.<room>_status` | `idle`, `waiting` (eine Verzögerung läuft), `venting` oder `disabled`. Attribute: offene Kontakte, zum Lüften hochgefahrene Rollläden, Lüftungspositionen. |
 | `select.<room>_plan` | Wochenplan, dem der Raum folgt, oder *Manuell*. |
+| `select.shuttermanager_profile` | Profil des ganzen Hauses. Auswählen wechselt dauerhaft und beendet einen laufenden Zeitraum. Attribute: Ende des Zeitraums, übliches Profil. |
 | `switch.shuttermanager_schedule_paused` | Alle Pläne pausieren. |
 
 Home Assistant bildet die Entitäts-IDs aus dem Namen in der Sprache der Oberfläche, bei deutscher Oberfläche also z. B. `switch.<raum>_lueftungsautomatik` oder `switch.shuttermanager_zeitplan_pausiert`.
@@ -67,6 +69,7 @@ Home Assistant bildet die Entitäts-IDs aus dem Namen in der Sprache der Oberfl�
 | `shuttermanager.resume` | Pause beenden. |
 | `shuttermanager.start_vacation` | Dem Urlaubsplan bis `until` folgen, optional `random` Minuten. |
 | `shuttermanager.end_vacation` | Urlaub beenden. |
+| `shuttermanager.set_profile` | Zum Profil `profile` (Name) wechseln, mit `until` (und optional `from`) nur für diesen Zeitraum. |
 | `shuttermanager.apply_plan` | Die Rollläden eines Raums (`room`) dorthin fahren, wo sein Plan sie gerade vorsieht. |
 
 Die Diagnosedaten (Einstellungen → Geräte & Dienste → ShutterManager → ⋮ → *Diagnosedaten herunterladen*) zeigen für Fehlermeldungen den Zustand jedes Raums.

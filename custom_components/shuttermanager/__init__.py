@@ -29,6 +29,7 @@ SERVICE_RESUME = "resume"
 SERVICE_START_VACATION = "start_vacation"
 SERVICE_END_VACATION = "end_vacation"
 SERVICE_APPLY_PLAN = "apply_plan"
+SERVICE_SET_PROFILE = "set_profile"
 
 PAUSE_SCHEMA = vol.Schema(
     {
@@ -40,6 +41,13 @@ VACATION_SCHEMA = vol.Schema(
     {
         vol.Required("until"): cv.datetime,
         vol.Optional("random"): vol.All(vol.Coerce(int), vol.Range(min=0, max=120)),
+    }
+)
+PROFILE_SCHEMA = vol.Schema(
+    {
+        vol.Required("profile"): cv.string,
+        vol.Optional("from"): cv.datetime,
+        vol.Optional("until"): cv.datetime,
     }
 )
 ROOM_SCHEMA = vol.Schema({vol.Required("room"): cv.string})
@@ -85,11 +93,26 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
 
+    async def _set_profile(call: ServiceCall) -> None:
+        manager = _manager(hass)
+        house_id = _house_id(manager, call.data["profile"])
+        start, until = call.data.get("from"), call.data.get("until")
+        if start is not None and until is None:
+            raise ServiceValidationError("A start needs an end (until)")
+        try:
+            if until is None:
+                manager.set_house_profile(house_id)
+            else:
+                manager.add_period(house_id, _local(start) if start else None, _local(until))
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
     hass.services.async_register(DOMAIN, SERVICE_PAUSE, _pause, schema=PAUSE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RESUME, _resume)
     hass.services.async_register(DOMAIN, SERVICE_START_VACATION, _start_vacation, schema=VACATION_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_END_VACATION, _end_vacation)
     hass.services.async_register(DOMAIN, SERVICE_APPLY_PLAN, _apply_plan, schema=ROOM_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_SET_PROFILE, _set_profile, schema=PROFILE_SCHEMA)
     return True
 
 
@@ -122,6 +145,16 @@ def _room_id(manager: ShutterManager, value: str) -> str:
         if room.name.casefold() == value.strip().casefold():
             return room.id
     raise ServiceValidationError(f"Unknown room {value}")
+
+
+def _house_id(manager: ShutterManager, value: str) -> str:
+    """Find a house profile by name or id."""
+    for house_id, profile in manager.house_profiles.items():
+        if profile["name"].casefold() == value.strip().casefold():
+            return house_id
+    if value in manager.house_profiles:
+        return value
+    raise ServiceValidationError(f"Unknown profile {value}")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ShutterManagerConfigEntry) -> bool:

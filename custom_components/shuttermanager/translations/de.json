@@ -147,6 +147,9 @@
     "select": {
       "profile": {
         "name": "Plan"
+      },
+      "house_profile": {
+        "name": "Profil"
       }
     }
   },
@@ -194,6 +197,24 @@
         "room": {
           "name": "Raum",
           "description": "Name oder ID des Raums."
+        }
+      }
+    },
+    "set_profile": {
+      "name": "Profil wechseln",
+      "description": "Wechselt das Profil für alle Räume. Mit Ende gilt es nur für diesen Zeitraum, danach wieder das übliche Profil.",
+      "fields": {
+        "profile": {
+          "name": "Profil",
+          "description": "Name des Profils."
+        },
+        "from": {
+          "name": "Von",
+          "description": "Wann der Zeitraum beginnt. Leer: sofort."
+        },
+        "until": {
+          "name": "Bis",
+          "description": "Wann der Zeitraum endet. Leer: dauerhaft wechseln."
         }
       }
     }

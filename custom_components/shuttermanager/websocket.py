@@ -32,6 +32,11 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_save_profile,
         ws_delete_profile,
         ws_set_room_profile,
+        ws_save_house,
+        ws_delete_house,
+        ws_set_house,
+        ws_add_period,
+        ws_remove_period,
         ws_room_apply,
         ws_pause,
         ws_resume,
@@ -145,6 +150,115 @@ def ws_set_room_profile(hass: HomeAssistant, connection: websocket_api.ActiveCon
         manager.set_assignment(msg["room_id"], msg["profile"])
     except (KeyError, ValueError) as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "shuttermanager/house/save",
+        vol.Optional("house_id"): str,
+        vol.Required("name"): str,
+        vol.Optional("icon"): str,
+        vol.Optional("color"): vol.Any(None, str),
+        vol.Optional("rooms"): {str: str},
+    }
+)
+@callback
+def ws_save_house(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Create or update a house profile."""
+    manager = _manager_or_error(hass, connection, msg["id"])
+    if manager is None:
+        return
+    house_id = msg.get("house_id")
+    data = {
+        **manager.house_profiles.get(house_id or "", {}),
+        **{k: msg[k] for k in ("name", "icon", "color", "rooms") if k in msg},
+    }
+    try:
+        house_id = manager.save_house_profile(data, house_id)
+    except KeyError:
+        connection.send_error(msg["id"], "not_found", "Unknown profile")
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    connection.send_result(msg["id"], {"house_id": house_id})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "shuttermanager/house/delete", vol.Required("house_id"): str})
+@callback
+def ws_delete_house(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Delete a house profile."""
+    manager = _manager_or_error(hass, connection, msg["id"])
+    if manager is None:
+        return
+    try:
+        manager.delete_house_profile(msg["house_id"])
+    except KeyError:
+        connection.send_error(msg["id"], "not_found", "Unknown profile")
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "shuttermanager/house/set", vol.Required("house_id"): str})
+@callback
+def ws_set_house(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Switch the house profile for good."""
+    manager = _manager_or_error(hass, connection, msg["id"])
+    if manager is None:
+        return
+    try:
+        manager.set_house_profile(msg["house_id"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "shuttermanager/period/add",
+        vol.Required("house_id"): str,
+        vol.Optional("from"): str,
+        vol.Required("until"): str,
+    }
+)
+@callback
+def ws_add_period(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Use a house profile for a period."""
+    manager = _manager_or_error(hass, connection, msg["id"])
+    if manager is None:
+        return
+    start = parse_moment(msg["from"]) if "from" in msg else None
+    until = parse_moment(msg["until"])
+    if until is None or ("from" in msg and start is None):
+        connection.send_error(msg["id"], "invalid_format", "Invalid date")
+        return
+    try:
+        period_id = manager.add_period(msg["house_id"], start, until)
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    connection.send_result(msg["id"], {"period_id": period_id})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "shuttermanager/period/remove", vol.Required("period_id"): str})
+@callback
+def ws_remove_period(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Remove a planned period or end the running one."""
+    manager = _manager_or_error(hass, connection, msg["id"])
+    if manager is None:
+        return
+    try:
+        manager.remove_period(msg["period_id"])
+    except KeyError:
+        connection.send_error(msg["id"], "not_found", "Unknown period")
         return
     connection.send_result(msg["id"])
 

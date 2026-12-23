@@ -1,9 +1,10 @@
 /* ShutterManager card – weekly shutter plans, vacation plan, rooms and shutters.
  * Served and auto-loaded by the ShutterManager integration. */
-const VERSION = "0.3.1";
+const VERSION = "0.4.0";
 const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const PALETTE = ["#f4a340", "#7e8ef1", "#3fb8c9", "#8bc34a", "#e57373", "#ba68c8", "#4db6ac", "#ffb74d"];
 const ICONS = ["mdi:window-shutter", "mdi:window-shutter-open", "mdi:weather-sunny", "mdi:weather-night", "mdi:sofa", "mdi:bed", "mdi:teddy-bear", "mdi:desk", "mdi:briefcase", "mdi:home-export-outline", "mdi:airplane", "mdi:sun-thermometer"];
+const HICONS = ["mdi:home", "mdi:school", "mdi:briefcase", "mdi:party-popper", "mdi:beach", "mdi:airplane", "mdi:pine-tree", "mdi:snowflake", "mdi:white-balance-sunny", "mdi:sleep", "mdi:baby-carriage", "mdi:account-group"];
 const QUICK = [0, 25, 50, 75, 100];
 const SNAP = 15;
 const HOLD_MS = 350; // touch: press and hold this long before dragging
@@ -50,6 +51,16 @@ const I18N = {
     vacNoPlan: "Lege zuerst einen Wochenplan an und markiere ihn unter „Bearbeiten“ als Urlaubsplan. So können die Rollläden im Urlaub wie bewohnt fahren statt dauerhaft zu bleiben.",
     randomTitle: "Zufällig später fahren", randomOff: "Aus", minutes: "bis {n} Min.",
     vacationStart: "Urlaub starten", vacationEnd: "Urlaub beenden",
+    house: "Profil", newHouse: "Neues Profil", houseUntil: "bis {t}, danach „{p}“", houseAlways: "gilt dauerhaft",
+    houseHint: "Ein Profil legt für das ganze Haus fest, welcher Raum welchem Wochenplan folgt.",
+    houseNewTitle: "Neues Profil", houseEditTitle: "Profil bearbeiten", houseNamePh: "z. B. Schulzeit", houseRooms: "Wochenplan je Raum",
+    houseUse: "Profil „{p}“ verwenden", houseNow: "Ab sofort", housePeriod: "Zeitraum", dateFrom: "Von (Tag)", dateTo: "Bis einschließlich",
+    houseNowHint: "Gilt, bis du wieder wechselst. Ein laufender Zeitraum wird beendet.", housePeriodHint: "Danach gilt wieder „{p}“.",
+    houseMoveHint: "Die Rollläden fahren erst beim nächsten Wechsel im Wochenplan.", houseSwitch: "Wechseln", housePlan: "Eintragen",
+    houseDelTitle: "Profil „{p}“ löschen?", houseDelInfo: "Eingetragene Zeiträume dieses Profils entfallen. Die Wochenpläne bleiben erhalten.", houseInUse: "Zum Löschen erst dauerhaft zu einem anderen Profil wechseln.",
+    houseCreated: "Profil „{p}“ angelegt", periodEnd: "Zeitraum entfernen", periodRow: "{f} – {t}", periodRunning: "läuft",
+    errRange: "„Bis“ darf nicht vor „Von“ liegen", errOverlap: "In dieser Zeit ist schon „{p}“ eingetragen",
+    legendHouse: "Die Auswahl je Raum gilt für das aktive Profil „{p}“",
     applyPlan: "Plan jetzt anwenden", allUp: "Alle auf", allDown: "Alle zu", up: "Auf", stop: "Stopp", down: "Zu",
   },
   en: {
@@ -92,6 +103,16 @@ const I18N = {
     vacNoPlan: "First create a week plan and mark it as vacation plan under “Edit”. That way the shutters move as if someone were home instead of staying closed.",
     randomTitle: "Move later at random", randomOff: "Off", minutes: "up to {n} min",
     vacationStart: "Start vacation", vacationEnd: "End vacation",
+    house: "Profile", newHouse: "New profile", houseUntil: "until {t}, then “{p}”", houseAlways: "applies permanently",
+    houseHint: "A profile sets for the whole house which room follows which week plan.",
+    houseNewTitle: "New profile", houseEditTitle: "Edit profile", houseNamePh: "e.g. School days", houseRooms: "Week plan per room",
+    houseUse: "Use profile “{p}”", houseNow: "From now on", housePeriod: "Period", dateFrom: "From (day)", dateTo: "Up to and including",
+    houseNowHint: "Applies until you switch again. A running period ends.", housePeriodHint: "Afterwards “{p}” applies again.",
+    houseMoveHint: "The shutters only move at the next change of the week plan.", houseSwitch: "Switch", housePlan: "Add",
+    houseDelTitle: "Delete profile “{p}”?", houseDelInfo: "Periods of this profile are removed. The week plans stay.", houseInUse: "To delete it, switch permanently to another profile first.",
+    houseCreated: "Profile “{p}” created", periodEnd: "Remove period", periodRow: "{f} – {t}", periodRunning: "running",
+    errRange: "The end must not be before the start", errOverlap: "“{p}” is already planned in this time",
+    legendHouse: "The choice per room applies to the active profile “{p}”",
     applyPlan: "Apply plan now", allUp: "All up", allDown: "All down", up: "Up", stop: "Stop", down: "Down",
   },
 };
@@ -99,6 +120,7 @@ const I18N = {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pad = (n) => String(n).padStart(2, "0");
 const toMin = (s) => { const p = String(s).split(":").map(Number); return p[0] * 60 + (p[1] || 0); };
+const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const snap = (m) => Math.max(0, Math.min(1440, Math.round(m / SNAP) * SNAP));
 // 0 % (closed) dark blue … 100 % (open) warm yellow
@@ -180,6 +202,28 @@ class ShutterManagerCard extends HTMLElement {
   }
 
   _profiles() { return this._data?.profiles || []; }
+  _houses() { return this._data?.house?.profiles || []; }
+  _house(id) { return this._houses().find((x) => x.id === id); }
+  _activeHouse() { return this._house(this._data?.house?.active); }
+  _hcolor(id) {
+    const i = this._houses().findIndex((x) => x.id === id);
+    return i < 0 ? PALETTE[0] : this._houses()[i].color || PALETTE[i % PALETTE.length];
+  }
+  // names of the rooms using a week plan; rooms of the profiles that are not active carry the profile's name
+  _usedBy(planId) {
+    const active = this._data.house.active;
+    return [...this._houses()].sort((a, b) => (b.id === active) - (a.id === active)).flatMap((x) =>
+      this._data.rooms.filter((r) => x.rooms[r.id] === planId).map((r) => (x.id === active ? r.name : `${r.name} (${x.name})`)));
+  }
+  // calendar days of a period in Home Assistant's time zone; "until" at midnight means up to and including the day before
+  _periodDays(q) {
+    const to = new Date(`${q.until.slice(0, 10)}T12:00`);
+    if (q.until.slice(11, 16) === "00:00") to.setDate(to.getDate() - 1);
+    return [new Date(`${q.from.slice(0, 10)}T12:00`), to];
+  }
+  _day(d) { return d.toLocaleDateString(this._hass?.locale?.language || undefined, { weekday: "short", day: "2-digit", month: "2-digit" }); }
+  // the end as shown: the last day, or day and time when it does not end at midnight
+  _periodEnd(q) { const at = q.until.slice(11, 16); return this._day(this._periodDays(q)[1]) + (at === "00:00" ? "" : `, ${at}`); }
   _vacProfile() { return this._profiles().find((p) => p.vacation); }
   _openProfile(id) {
     if (!this._profiles().some((p) => p.id === id)) return;
@@ -326,10 +370,25 @@ class ShutterManagerCard extends HTMLElement {
       </div>`;
 
     const tabs = this._profiles().map((q) => {
-      const n = data.rooms.filter((r) => r.profile === q.id).length;
+      const n = this._usedBy(q.id).length;
       return `<button class="tab ${q.id === this._sel ? "sel" : ""}" data-tab="${esc(q.id)}" style="--pc:${this._pcolor(q.id)}">
         <ha-icon icon="${esc(q.icon || "mdi:window-shutter")}"></ha-icon><span>${esc(q.name)}${this._drafts[q.id] ? " •" : ""}</span>${q.vacation ? `<ha-icon class="vbadge" icon="mdi:airplane"></ha-icon>` : `<em>${n}</em>`}</button>`;
     }).join("") + (admin ? `<button class="tab add" data-act="new-profile"><ha-icon icon="mdi:plus"></ha-icon><span>${this._t("newProfile")}</span></button>` : "");
+
+    const houseTabs = this._houses().map((x) => `<button class="tab ${x.id === data.house.active ? "sel" : ""}" data-house="${esc(x.id)}" style="--pc:${this._hcolor(x.id)}">
+        <ha-icon icon="${esc(x.icon || "mdi:home")}"></ha-icon><span>${esc(x.name)}</span></button>`).join("")
+      + (admin ? `<button class="tab add" data-act="new-house"><ha-icon icon="mdi:plus"></ha-icon><span>${this._t("newHouse")}</span></button>` : "");
+    const nowMs = Date.now();
+    const periodRows = data.house.periods.map((q) => {
+      const x = this._house(q.profile), run = new Date(q.from) <= nowMs;
+      return `<div class="period" style="--pc:${this._hcolor(q.profile)}"><ha-icon icon="${esc(x.icon || "mdi:home")}"></ha-icon><b>${esc(x.name)}</b>
+        <span>${esc(this._t("periodRow", { f: this._day(this._periodDays(q)[0]), t: this._periodEnd(q) }))}${run ? ` · ${this._t("periodRunning")}` : ""}</span>
+        <button class="ico" data-delperiod="${esc(q.id)}" title="${this._t("periodEnd")}"><ha-icon icon="mdi:close"></ha-icon></button></div>`;
+    }).join("");
+    const actH = this._activeHouse(), runP = data.house.periods.find((q) => new Date(q.from) <= nowMs && q.profile === data.house.active);
+    const houseHtml = this._sec("house", "mdi:home-clock", this._t("house"), `<div class="tabs">${houseTabs}</div>${periodRows ? `<div class="periods">${periodRows}</div>` : ""}
+      <div class="legend">${this._t("houseHint")}</div>`,
+      `<small class="hstat">${esc(actH.name)} · ${runP ? esc(this._t("houseUntil", { t: this._periodEnd(runP), p: this._house(data.house.base).name })) : this._t("houseAlways")}</small>`);
 
     let profHtml = "";
     const p = this._cur();
@@ -352,7 +411,7 @@ class ShutterManagerCard extends HTMLElement {
         return `<div class="col"><div class="dhead">${dayHead}</div>
           <div class="track ${edit ? "edit" : ""}" data-day="${d}" style="height:${24 * hh}px;background-size:100% ${hh}px">${blocks}<div class="now" data-nowday="${d}"></div></div></div>`;
       }).join("");
-      const used = data.rooms.filter((r) => r.profile === p.id).map((r) => r.name);
+      const used = this._usedBy(p.id);
       const usedTxt = p.vacation ? this._t("usedVac") : used.length ? this._t("usedBy", { r: used.map(esc).join(", ") }) : this._t("usedByNone");
       profHtml = `
         <div class="pcard" style="--pc:${this._pcolor(p.id)}">
@@ -461,9 +520,10 @@ class ShutterManagerCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <ha-card>
         ${pauseHtml}
+        ${houseHtml}
         ${todayHtml}
         ${this._sec("rooms", "mdi:window-shutter-settings", this._t("rooms"), `<div class="rooms">${rooms}</div>
-          <div class="legend">${this._t("legend", { d: data.settings.open_delay })}</div>`)}
+          <div class="legend">${this._houses().length > 1 ? `${esc(this._t("legendHouse", { p: actH.name }))} · ` : ""}${this._t("legend", { d: data.settings.open_delay })}</div>`)}
         ${this._sec("profiles", "mdi:calendar-week", this._t("profiles"), `<div class="tabs">${tabs}</div>${profHtml}`)}
         ${this._dlgHtml()}
       </ha-card>`;
@@ -551,6 +611,31 @@ class ShutterManagerCard extends HTMLElement {
         <div class="dsub">${d.used.length ? this._t("delUsed", { r: d.used.map(esc).join(", ") }) : this._t("delUnused")}</div>
         <div class="dsub">${this._t("delFinal")}</div>
         <div class="dbtns"><span class="sp"></span><button class="btn" data-dact="cancel">${this._t("cancel")}</button><button class="btn dangerfill" data-dact="apply">${this._t("del")}</button></div>`;
+    } else if (d.kind === "house") {
+      const base = this._house(this._data.house.base);
+      body = `<div class="dtitle">${esc(this._t("houseUse", { p: d.name }))}</div>
+        <div class="dchips"><button class="chip ${d.mode === "now" ? "on" : ""}" data-hmode="now">${this._t("houseNow")}</button><button class="chip ${d.mode === "period" ? "on" : ""}" data-hmode="period"><ha-icon icon="mdi:calendar-range"></ha-icon>${this._t("housePeriod")}</button></div>
+        ${d.mode === "period" ? `<div class="drow"><label>${this._t("dateFrom")}<input type="date" id="dhfrom" value="${esc(d.from)}"></label><label>${this._t("dateTo")}<input type="date" id="dhto" value="${esc(d.to)}"></label></div>
+        <div class="dsub">${esc(this._t("housePeriodHint", { p: base.name }))} ${this._t("houseMoveHint")}</div>` : `<div class="dsub">${this._t("houseNowHint")} ${this._t("houseMoveHint")}</div>`}
+        <div class="dbtns">${this._admin() ? `<button class="btn" data-dact="houseedit"><ha-icon icon="mdi:pencil"></ha-icon>${this._t("editProfile")}</button>` : ""}<span class="sp"></span>
+          <button class="btn" data-dact="cancel">${this._t("cancel")}</button><button class="btn primary" data-dact="apply">${this._t(d.mode === "period" ? "housePlan" : "houseSwitch")}</button></div>`;
+    } else if (d.kind === "houseedit") {
+      const rows = this._data.rooms.map((x) => {
+        const cur = d.rooms[x.id] || "manual";
+        const opts = [...this._profiles().filter((q) => !q.vacation || q.id === cur).map((q) => [q.id, q.name]), ["manual", this._t("manual")]];
+        return `<label class="hroom"><span>${esc(x.name)}</span><select data-hroom="${esc(x.id)}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+      }).join("");
+      const canDel = d.id && d.id !== this._data.house.base;
+      body = `<div class="dtitle">${this._t(d.id ? "houseEditTitle" : "houseNewTitle")}</div>
+        <div class="drow"><label>${this._t("name")}<input type="text" id="dname" maxlength="30" placeholder="${this._t("houseNamePh")}" value="${esc(d.name)}"></label></div>
+        <div class="dsub">${this._t("houseRooms")}</div><div class="hrooms">${rows}</div>
+        ${this._lookHtml(d, HICONS)}
+        ${d.id && !canDel ? `<div class="dsub">${this._t("houseInUse")}</div>` : ""}
+        <div class="dbtns">${canDel ? `<button class="btn danger" data-dact="housedel"><ha-icon icon="mdi:delete-outline"></ha-icon>${this._t("del")}</button>` : ""}<span class="sp"></span>
+          <button class="btn" data-dact="cancel">${this._t("cancel")}</button><button class="btn primary" data-dact="apply">${this._t(d.id ? "save" : "create")}</button></div>`;
+    } else if (d.kind === "housedel") {
+      body = `<div class="dtitle">${esc(this._t("houseDelTitle", { p: d.name }))}</div><div class="dsub">${this._t("houseDelInfo")}</div>
+        <div class="dbtns"><span class="sp"></span><button class="btn" data-dact="cancel">${this._t("cancel")}</button><button class="btn dangerfill" data-dact="apply">${this._t("del")}</button></div>`;
     } else if (d.kind === "pausedate") {
       body = `<div class="dtitle">${this._t("pauseTitle")}</div>
         <div class="drow"><label>${this._t("dateTime")}<input type="datetime-local" id="ddt" value="${d.value}"></label></div>
@@ -575,9 +660,9 @@ class ShutterManagerCard extends HTMLElement {
     return `<label class="check"><input type="checkbox" id="dvac" ${d.vacation ? "checked" : ""}><span><b>${this._t("vacPlan")}</b><small>${this._t("vacPlanHint")}</small></span></label>`;
   }
 
-  _lookHtml(d) {
+  _lookHtml(d, icons = ICONS) {
     return `<div class="dsub">${this._t("icon")}</div>
-      <div class="dchips">${ICONS.map((i) => `<button class="chip icon ${d.icon === i ? "on" : ""}" data-dicon="${i}"><ha-icon icon="${i}"></ha-icon></button>`).join("")}</div>
+      <div class="dchips">${icons.map((i) => `<button class="chip icon ${d.icon === i ? "on" : ""}" data-dicon="${i}"><ha-icon icon="${i}"></ha-icon></button>`).join("")}</div>
       <div class="dsub">${this._t("color")}</div>
       <div class="dchips">${PALETTE.map((c) => `<button class="swatch ${d.color === c ? "on" : ""}" data-dcolor="${c}" style="background:${c}"></button>`).join("")}</div>`;
   }
@@ -599,12 +684,38 @@ class ShutterManagerCard extends HTMLElement {
     if (val("dname") != null) dlg.name = val("dname");
     if (val("dtpl") != null) dlg.template = val("dtpl");
     if (val("ddt") != null) dlg.value = val("ddt");
+    if (val("dhfrom") != null) { dlg.from = val("dhfrom"); dlg.to = val("dhto"); }
+    r.querySelectorAll("select[data-hroom]").forEach((el) => { dlg.rooms[el.dataset.hroom] = el.value; });
     const vac = r.getElementById("dvac"); if (vac) dlg.vacation = vac.checked;
   }
 
   async _applyDlg() {
     this._keep();
     const d = this._dlg, p = this._cur();
+    if (d.kind === "house") {
+      if (d.mode === "now") { await this._ws({ type: "shuttermanager/house/set", house_id: d.id }).catch(() => {}); this._closeDlg(); return; }
+      if (!d.from || !d.to || d.to < d.from) { this._toast(this._t("errRange")); return; }
+      const next = new Date(`${d.to}T12:00`); next.setDate(next.getDate() + 1);
+      // without a time zone: Home Assistant reads these in its own
+      const from = `${d.from}T00:00:00`, until = `${isoDay(next)}T00:00:00`;
+      const now = Date.now(), clash = this._data.house.periods.find((q) => q.from.slice(0, 19) < until && from < q.until.slice(0, 19)
+        && !(new Date(q.from) <= now && new Date(from) <= now));
+      if (clash) { this._toast(this._t("errOverlap", { p: this._house(clash.profile).name })); return; }
+      try { await this._ws({ type: "shuttermanager/period/add", house_id: d.id, from, until }); this._closeDlg(); } catch (e) { /* toast shown */ }
+      return;
+    }
+    if (d.kind === "houseedit") {
+      const name = (d.name || "").trim();
+      if (!name) { this._toast(this._t("errName")); return; }
+      const msg = { type: "shuttermanager/house/save", name, icon: d.icon, color: d.color, rooms: d.rooms };
+      if (d.id) msg.house_id = d.id;
+      try { await this._ws(msg); if (!d.id) this._toast(this._t("houseCreated", { p: name })); this._closeDlg(); } catch (e) { /* toast shown */ }
+      return;
+    }
+    if (d.kind === "housedel") {
+      try { await this._ws({ type: "shuttermanager/house/delete", house_id: d.id }); } catch (e) { /* toast shown */ }
+      this._closeDlg(); return;
+    }
     if (d.kind === "pausedate" || d.kind === "vacdate") {
       const dt = new Date(d.value);
       if (!d.value || isNaN(dt) || dt <= new Date()) { this._toast(this._t("errFuture")); return; }
@@ -694,6 +805,10 @@ class ShutterManagerCard extends HTMLElement {
       }
       if (a === "week-close") { this._sel = null; this._render(); }
       if (a === "discard") { delete this._drafts[this._sel]; this._undo = null; this._multi = null; this._render(); }
+      if (a === "new-house") {
+        // starts as a copy of the active profile
+        this._dlg = { kind: "houseedit", id: null, name: "", icon: HICONS[0], color: PALETTE[this._houses().length % PALETTE.length], rooms: { ...this._activeHouse().rooms } }; this._render();
+      }
       if (a === "new-profile") { this._dlg = { kind: "newprofile", name: "", icon: ICONS[0], color: PALETTE[this._profiles().length % PALETTE.length], template: "", pos: 0, vacation: false }; this._render(); }
       if (a === "edit-profile") {
         const p = this._cur(); if (!p) return;
@@ -701,7 +816,7 @@ class ShutterManagerCard extends HTMLElement {
       }
       if (a === "del-profile") {
         const p = this._cur(); if (!p) return;
-        this._dlg = { kind: "delprofile", id: p.id, name: p.name, used: this._data.rooms.filter((x) => x.profile === p.id).map((x) => x.name) }; this._render();
+        this._dlg = { kind: "delprofile", id: p.id, name: p.name, used: this._usedBy(p.id) }; this._render();
       }
       if (a === "vac-end") this._ws({ type: "shuttermanager/vacation", end: true }).catch(() => {});
       if (a === "vac-date") {
@@ -717,6 +832,12 @@ class ShutterManagerCard extends HTMLElement {
       const id = b.dataset.tab;
       this._sel = id === this._sel && !this._drafts[id] ? null : id; this._multi = null; this._render();
     });
+    on("[data-house]", (b) => {
+      const x = this._house(b.dataset.house); if (!x) return;
+      const to = new Date(); to.setDate(to.getDate() + 13);
+      this._dlg = { kind: "house", id: x.id, name: x.name, mode: "now", from: isoDay(new Date()), to: isoDay(to) }; this._render();
+    });
+    on("[data-delperiod]", (b) => this._ws({ type: "shuttermanager/period/remove", period_id: b.dataset.delperiod }).catch(() => {}));
     on("[data-openprofile]", (b) => this._openProfile(b.dataset.openprofile));
     on("[data-fold]", (b) => this._toggleFold(b.dataset.fold));
     on("[data-base]", (b) => {
@@ -770,6 +891,11 @@ class ShutterManagerCard extends HTMLElement {
       const a = b.dataset.dact;
       if (a === "cancel") this._closeDlg();
       if (a === "apply") this._applyDlg();
+      if (a === "houseedit") {
+        const x = this._house(dlg.id); if (!x) { this._closeDlg(); return; }
+        this._dlg = { kind: "houseedit", id: x.id, name: x.name, icon: x.icon || HICONS[0], color: this._hcolor(x.id), rooms: { ...x.rooms } }; this._render();
+      }
+      if (a === "housedel") { this._dlg = { kind: "housedel", id: dlg.id, name: this._house(dlg.id)?.name || dlg.name }; this._render(); }
       if (a === "delete") { this._draft(this._cur())[dlg.day].splice(dlg.idx, 1); this._closeDlg(); }
       if (a === "clearday") { this._draft(this._cur())[dlg.day] = []; this._closeDlg(); }
     });
@@ -787,6 +913,7 @@ class ShutterManagerCard extends HTMLElement {
       }
       this._render();
     });
+    on("[data-hmode]", (b) => { this._keep(); dlg.mode = b.dataset.hmode; this._render(); });
     on("[data-drand]", (b) => { this._keep(); dlg.random = Number(b.dataset.drand); this._render(); });
     on("[data-dicon]", (b) => { this._keep(); dlg.icon = b.dataset.dicon; this._render(); });
     on("[data-dcolor]", (b) => { this._keep(); dlg.color = b.dataset.dcolor; this._render(); });
@@ -1033,7 +1160,7 @@ dialog.overlay::backdrop { background:rgba(0,0,0,.5); }
 .tval { font-size:1.8em; font-weight:700; min-width:110px; text-align:center; }
 .dsub { font-size:.85em; color:var(--secondary-text-color); margin:6px 0 8px; }
 .dchips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
-.dbtns { display:flex; gap:8px; align-items:center; } .sp { flex:1; }
+.dbtns { flex-wrap:wrap; justify-content:flex-end; display:flex; gap:8px; align-items:center; } .sp { flex:1; }
 @media (max-width:600px) { ha-card { padding:12px; } .phead .lbl { display:none; } .pcard { padding:8px; } .base small { display:none; } .rooms { grid-template-columns:minmax(0, 1fr); } .tname { width:80px; } }
 .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; box-shadow:0 0 0 1px rgba(0,0,0,.25); }
 .dot.big { width:16px; height:16px; }
@@ -1062,6 +1189,12 @@ dialog.overlay::backdrop { background:rgba(0,0,0,.5); }
 .check { display:flex; gap:10px; align-items:flex-start; margin:4px 0 16px; cursor:pointer; }
 .check input { width:20px; height:20px; margin-top:2px; flex:none; }
 .check span { display:flex; flex-direction:column; gap:2px; } .check small { color:var(--secondary-text-color); font-size:.8em; }
+.stitle .hstat { color:var(--secondary-text-color); font-size:.75em; font-weight:400; text-align:right; }
+.periods { display:flex; flex-direction:column; gap:6px; }
+.period { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:4px 6px 4px 12px; border-radius:10px; background:var(--secondary-background-color); border-left:4px solid var(--pc); }
+.period > ha-icon { color:var(--pc); } .period span { flex:1; color:var(--secondary-text-color); font-size:.9em; }
+.hrooms { display:flex; flex-direction:column; gap:6px; margin-bottom:16px; }
+.hroom { display:flex; align-items:center; gap:10px; } .hroom span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hroom select { width:55%; max-width:none; }
 .tval { display:flex; align-items:center; justify-content:center; }
 `;
 
